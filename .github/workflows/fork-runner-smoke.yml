@@ -1,0 +1,49 @@
+name: Fork Runner Smoke
+on:
+  push:
+    branches: [experiment/runner-smoke]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g pnpm@10.34.5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm typecheck
+      - run: pnpm test
+        if: success() || failure()
+      - run: pnpm test:fixtures
+        if: success() || failure()
+      - run: pnpm build
+        if: success() || failure()
+      - run: |
+          pnpm start > /tmp/seo-server.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/ -o /tmp/seo-home.html; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/seo-server.log
+          exit 1
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - run: pnpm test:mcp
+        if: success() || failure()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seo-smoke-evidence
+          path: |
+            /tmp/seo-server.log
+            /tmp/seo-home.html
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
